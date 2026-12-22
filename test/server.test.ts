@@ -7,11 +7,37 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Freelancer } from "../src/freelancer.ts";
 import { parseAmount } from "../src/money.ts";
+import { Payments } from "../src/payments.ts";
 import { createApp } from "../src/server.ts";
 
 const freelancer = new Freelancer(mkdtempSync(join(tmpdir(), "client-addresses-")));
 Object.assign(freelancer, { phase: "ready", contract: "CD5HYVTB56GPK2TY4P7LI37JIXKSIOR5CWCE7NQSRVO6SZPFXZZPYSTM" });
-const server = createApp(freelancer);
+
+// A pretend testnet. A transaction is just text, "|signed" stands in for a signature.
+const net = { wallet: 0n, sent: [] as string[], fail: false };
+let made = 0;
+function land(clientAddress: string, amount: bigint) {
+  const client = freelancer.store.clients().find((c) => c.address === clientAddress)!;
+  const tx = `tx${++made}`;
+  net.sent.push(tx);
+  freelancer.store.savePayments([{ eventId: tx, clientId: client.id, from: "G", amount, tx, paidAt: Date.now() + made }], tx);
+  return { hash: tx, ledger: 1, value: null };
+}
+const pretend = {
+  isWalletAddress: (a: string) => a === "GWALLET",
+  walletUsdc: async () => net.wallet,
+  transactionHash: (x: string) => x.split("|signed")[0]!,
+  unsignedTestUsdc: async (_: string, usdc: string) => `usdc:${usdc}:${++made}`,
+  unsignedPayment: async (_: string, to: string, amount: bigint) => `pay:${to}:${amount}:${++made}`,
+  createTestAccount: async () => { if (net.fail) throw new Error("faucet is empty"); return {} as never; },
+  payClient: async (_: unknown, to: string, amount: bigint) => { await new Promise((r) => setTimeout(r, 40)); return land(to, amount); },
+  sendSigned: async (x: string) => {
+    const [kind, a, b] = x.split("|signed")[0]!.split(":");
+    if (kind === "usdc") { net.wallet += parseAmount(a!); return { hash: "usdc", ledger: 1, value: null }; }
+    return land(a!, BigInt(b!));
+  },
+};
+const server = createApp(freelancer, new Payments(freelancer, pretend, 1_000));
 let port = 0;
 
 before(() => new Promise<void>((done) => server.listen(0, "127.0.0.1", () => {
@@ -88,6 +114,86 @@ test("other websites cannot read from or write to the app", async () => {
     call("GET", "/api/state", undefined, { host: "evil.example" }),
   ];
   for (const reply of await Promise.all(attempts)) assert.equal(reply.status, 403);
+});
+
+const newClient = async (name: string, amount: string) => (await call("POST", "/api/clients", { name, amount })).body.id as string;
+
+test("a new wallet signs twice: free test USDC, then the payment", async () => {
+  net.wallet = 0n;
+  const id = await newClient("two steps", "3");
+  const first = (await call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" })).body;
+  assert.equal(first.kind, "test-usdc");
+  const funded = await call("POST", `/api/pay/${id}/signed`, { xdr: `${first.xdr}|signed` });
+  assert.equal(funded.body.paid, false);
+  const second = (await call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" })).body;
+  assert.equal(second.kind, "payment");
+  const done = await call("POST", `/api/pay/${id}/signed`, { xdr: `${second.xdr}|signed` });
+  assert.equal(done.body.paid, true);
+  assert.equal(done.body.received, "3.00");
+  assert.equal((await call("POST", `/api/pay/${id}/signed`, { xdr: `${second.xdr}|signed` })).status, 400);
+});
+
+test("a wallet with some USDC is only given what is missing", async () => {
+  net.wallet = parseAmount("2");
+  const id = await newClient("top up", "3");
+  assert.match((await call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" })).body.xdr, /^usdc:1\.00:/);
+  net.wallet = parseAmount("3");
+  assert.equal((await call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" })).body.kind, "payment");
+});
+
+test("after a part payment the page asks only for the rest", async () => {
+  const id = await newClient("part paid", "3");
+  land(freelancer.store.client(id)!.address, parseAmount("2"));
+  const { body } = await call("GET", `/api/pay/${id}`);
+  assert.deepEqual([body.left, body.received, body.paid], ["1.00", "2.00", false]);
+  const done = await call("POST", `/api/pay/${id}/test-money`, {});
+  assert.deepEqual([done.body.left, done.body.received, done.body.paid], ["0.00", "3.00", true]);
+});
+
+test("a changed, unknown or borrowed transaction is never sent", async () => {
+  net.wallet = parseAmount("50");
+  const [mine, other] = [await newClient("mine", "3"), await newClient("other", "3")];
+  const { xdr } = (await call("POST", `/api/pay/${mine}/wallet`, { address: "GWALLET" })).body;
+  const before = net.sent.length;
+  for (const [id, sent] of [[mine, xdr.replace("30000000", "1")], [mine, "junk"], [other, `${xdr}|signed`]]) {
+    assert.equal((await call("POST", `/api/pay/${id}/signed`, { xdr: sent })).status, 400);
+  }
+  assert.equal(net.sent.length, before);
+  assert.equal((await call("POST", `/api/pay/${mine}/wallet`, { address: "not a wallet" })).status, 400);
+});
+
+test("a payment prepared before someone else paid is refused", async () => {
+  const id = await newClient("two tabs", "3");
+  const { xdr } = (await call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" })).body;
+  land(freelancer.store.client(id)!.address, parseAmount("1"));
+  const before = net.sent.length;
+  assert.match((await call("POST", `/api/pay/${id}/signed`, { xdr })).body.error, /amount has changed/);
+  assert.equal(net.sent.length, before);
+});
+
+test("pressing pay twice pays once", async () => {
+  const id = await newClient("double click", "3");
+  const both = await Promise.all([1, 2].map(() => call("POST", `/api/pay/${id}/test-money`, {})));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 400]);
+  assert.equal(freelancer.store.client(id)!.received, parseAmount("3"));
+  assert.match((await call("POST", `/api/pay/${id}/test-money`, {})).body.error, /already paid/);
+});
+
+test("if testnet has no money to give, nothing is paid and they can try again", async () => {
+  const id = await newClient("no faucet", "3");
+  net.fail = true;
+  assert.match((await call("POST", `/api/pay/${id}/test-money`, {})).body.error, /nothing was paid/);
+  net.fail = false;
+  assert.equal((await call("POST", `/api/pay/${id}/test-money`, {})).body.paid, true);
+});
+
+test("a client's page shows their request and nobody else's", async () => {
+  const id = await newClient("private", "3");
+  const { body } = await call("GET", `/api/pay/${id}`);
+  assert.deepEqual(Object.keys(body).sort(), ["last", "left", "name", "note", "paid", "paying", "received", "to"]);
+  assert.equal((await call("GET", "/api/pay/12345")).status, 400);
+  assert.equal((await call("GET", `/pay/${id}`)).status, 200);
+  assert.equal((await call("GET", "/pay/../data")).status, 404);
 });
 
 test("the page is told the balance, never the key", async () => {

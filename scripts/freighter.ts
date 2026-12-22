@@ -8,7 +8,7 @@ import { Store } from "../src/store.ts";
 import { newClientId, readNewPayments } from "../src/watcher.ts";
 
 const PORT = 4100;
-const wallet = readFileSync(fileURLToPath(import.meta.resolve("@stellar/freighter-api")).replace(/[^/]+$/, "index.min.js"));
+const wallet = readFileSync(fileURLToPath(import.meta.resolve("@stellar/varial-sdk")).replace(/[^/]+$/, "index.min.js"));
 
 console.log("setting up a test freelancer on testnet...");
 const { contract, ledger } = await deployInbox(await createTestAccount());

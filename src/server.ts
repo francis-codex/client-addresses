@@ -3,11 +3,17 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { MAX_WITHDRAWAL, MIN_WITHDRAWAL, TEST_BANK, estimateFee } from "./bank.ts";
 import { UserError, type Freelancer } from "./freelancer.ts";
 import { formatAmount, parseAmount } from "./money.ts";
+import type { Payments } from "./payments.ts";
 import type { ClientSummary, Withdrawal } from "./store.ts";
 
 const file = (name: string, type: string) => ({ type, body: readFileSync(new URL(`../public/${name}`, import.meta.url)) });
+const PAY_PAGE = file("pay.html", "text/html; charset=utf-8");
+const VARIAL = new URL("./index.min.js", import.meta.resolve("@stellar/varial-sdk"));
 const FILES: Record<string, { type: string; body: Buffer }> = {
   "/": file("index.html", "text/html; charset=utf-8"),
+  "/pay.js": file("pay.js", "text/javascript; charset=utf-8"),
+  "/shared.js": file("shared.js", "text/javascript; charset=utf-8"),
+  "/varial.js": { type: "text/javascript; charset=utf-8", body: readFileSync(VARIAL) },
   "/app.js": file("app.js", "text/javascript; charset=utf-8"),
   "/style.css": file("style.css", "text/css; charset=utf-8"),
   "/logo.png": file("logo.png", "image/png"),
@@ -78,7 +84,7 @@ function isOurs(req: IncomingMessage): boolean {
   return req.headers["content-type"] === "application/json" && req.headers.origin === `http://${host}`;
 }
 
-export function createApp(freelancer: Freelancer): Server {
+export function createApp(freelancer: Freelancer, payments: Payments): Server {
   return createServer(async (req, res) => {
     const reply = (status: number, type: string, body: string | Buffer) =>
       void res.writeHead(status, { ...HEADERS, "content-type": type }).end(body);
@@ -89,6 +95,9 @@ export function createApp(freelancer: Freelancer): Server {
     try {
       if (req.method === "GET") {
         if (path === "/api/state") return json(200, stateView(freelancer));
+        if (/^\/pay\/\d{1,20}$/.test(path)) return reply(200, PAY_PAGE.type, PAY_PAGE.body);
+        const asked = path.match(/^\/api\/pay\/(\d{1,20})$/);
+        if (asked) return json(200, payments.request(asked[1]!));
         const found = FILES[path];
         return found ? reply(200, found.type, found.body) : json(404, { error: "nothing here" });
       }
@@ -100,6 +109,14 @@ export function createApp(freelancer: Freelancer): Server {
       }
       if (req.method === "POST" && path === "/api/withdrawals") {
         return json(201, withdrawalView(await freelancer.withdraw(amount((await readJson(req)).amount))));
+      }
+      const paying = req.method === "POST" && path.match(/^\/api\/pay\/(\d{1,20})\/(wallet|signed|test-money)$/);
+      if (paying) {
+        const [, id, action] = paying;
+        const body = await readJson(req);
+        if (action === "wallet") return json(200, await payments.forWallet(id!, String(body.address)));
+        if (action === "signed") return json(200, await payments.signed(id!, String(body.xdr)));
+        return json(200, await payments.withTestMoney(id!));
       }
       return json(404, { error: "nothing here" });
     } catch (error) {
