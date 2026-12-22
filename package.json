@@ -8,6 +8,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "start": "node src/main.ts",
     "check": "node scripts/check.ts",
     "check:freighter": "node scripts/freighter.ts",
     "test": "node --test test/*.test.ts",
