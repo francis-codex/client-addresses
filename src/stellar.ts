@@ -141,6 +141,9 @@ export async function feePaid(txHash: string): Promise<number> {
 
 export const latestLedger = async () => (await soroban.getLatestLedger()).sequence;
 
+/** The oldest ledger the public server still has events for. */
+export const oldestLedger = async () => (await soroban.getHealth()).oldestLedger;
+
 /** Reads USDC payments into the contract, from the last saved place or from a ledger. */
 export async function readPayments(contract: string, from: { cursor: string } | { startLedger: number }) {
   const filters: rpc.Api.EventFilter[] = [{
