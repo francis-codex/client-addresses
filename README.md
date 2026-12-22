@@ -30,7 +30,7 @@ open http://localhost:4000. the first start takes about 30 seconds: it makes a t
    - **connect to pay**: your own varial (formerly freighter) wallet, switched to test net. if it has no test USDC you approve twice: once to get some for free, once to pay.
 4. go back to your clients. the payment is already under the right name.
 
-if varial is brand new it may warn about a low balance, because it has not seen its free test XLM yet: press "got it" and carry on.
+varial may say "insufficient funds for fee" on test net even when you have plenty of test XLM. press "got it" and carry on: the payment goes through.
 
 the app only answers on your own computer.
 
@@ -44,7 +44,7 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 
 `npm test` runs the payment record and server tests. `cargo test` in `contracts/inbox` runs the contract tests.
 
-`npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. a [real wallet payment](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) from that page, matched to its client.
+`npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. real varial payments, each matched to its client: [from that page](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) and [from a client link](https://stellar.expert/explorer/testnet/tx/bfeacd4d9a54a3ec18f683c10e5e80e46f80b1c1c7fa7578ab49a9b4a12e93e9).
 
 ## how it works
 

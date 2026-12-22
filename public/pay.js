@@ -4,6 +4,8 @@ const TESTNET = "Test SDF Network ; September 2015";
 const varial = window.freighterApi; // the wallet kit still uses its old name in the browser
 const app = document.getElementById("app");
 const api = `/api/pay/${location.pathname.split("/")[2]}`;
+// varial can say this on test net when there is plenty of XLM
+const WARNING = `<br>if it warns about a low balance, press "got it" and carry on.`;
 let request = null;
 let busy = null; // { button, note } while something is happening
 let shown = "";
@@ -64,12 +66,12 @@ const actions = {
     };
     let next = await post(`${api}/wallet`, { address });
     if (next.kind === "test-usdc") {
-      await sign(next, `1 of 2: free test USDC for your wallet.<br>if it warns about a low balance, press "got it" and carry on.`);
+      await sign(next, `1 of 2: free test USDC for your wallet.${WARNING}`);
       next = await post(`${api}/wallet`, { address });
       if (next.kind === "test-usdc") throw new Error("your test USDC has not arrived yet. try again in a moment.");
-      request = await sign(next, `2 of 2: the payment.<br>if it warns about a low balance, press "got it" and carry on.`);
+      request = await sign(next, `2 of 2: the payment.${WARNING}`);
     } else {
-      request = await sign(next, "this is the payment.");
+      request = await sign(next, `this is the payment.${WARNING}`);
     }
   },
   async test() {
