@@ -9,8 +9,6 @@ use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, token::TokenClient, Address, Env,
 };
 
-const DAY: u32 = 17_280; // ledgers, at about 5 seconds each
-
 #[contracttype]
 enum Key {
     Owner,
@@ -42,7 +40,6 @@ impl Inbox {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        env.storage().instance().extend_ttl(7 * DAY, 30 * DAY);
         TokenClient::new(&env, &token).transfer(&env.current_contract_address(), &to, &amount);
         Ok(())
     }
