@@ -1,0 +1,7 @@
+node_modules/
+target/
+data/
+.env*
+!.env.example
+.DS_Store
+test_snapshots/
