@@ -1,6 +1,6 @@
 # client addresses
 
-give every client their own payment address. know who paid, then send it to your bank.
+send a link, get paid in dollars, and send it to your bank. every payment arrives with the client's name on it.
 
 built on stellar testnet for stellar hacks: full orbit.
 
@@ -77,7 +77,7 @@ every copy of the app deploys its own contract, so yours will have a different a
 
 ## the business
 
-knowing who paid is free. the plan is to take 0.5% when a freelancer sends money to their bank. this demo does not charge it yet.
+getting paid is free. the plan is to take 0.5% when a freelancer sends money to their bank. this demo does not charge it yet.
 
 ## status
 
