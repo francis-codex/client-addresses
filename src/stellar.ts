@@ -20,11 +20,23 @@ const units = (n: bigint) => nativeToScVal(n, { type: "i128" });
 
 export type Sent = { hash: string; ledger: number; value: unknown };
 
+/** Reading is safe to repeat, so a dropped connection gets another go. Sending never does. */
+export async function read<T>(ask: () => Promise<T>): Promise<T> {
+  for (let left = 2; ; left--) {
+    try { return await ask(); } catch (error) {
+      if (left === 0 || isMissing(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
+
+const isMissing = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 404;
+
 async function prepare(from: string, operation: xdr.Operation): Promise<Transaction> {
-  const account = await soroban.getAccount(from);
+  const account = await read(() => soroban.getAccount(from));
   const draft = new TransactionBuilder(account, { fee: "1000000", networkPassphrase: PASSPHRASE })
     .addOperation(operation).setTimeout(SIGNING_TIME).build();
-  return soroban.prepareTransaction(draft);
+  return read(() => soroban.prepareTransaction(draft));
 }
 
 async function send(tx: Transaction): Promise<Sent> {
@@ -43,7 +55,7 @@ async function submit(signer: Keypair, operation: xdr.Operation): Promise<Sent> 
 }
 
 async function buildClassic(from: string, operations: xdr.Operation[], memo?: Memo): Promise<Transaction> {
-  const account = await horizon.loadAccount(from);
+  const account = await read(() => horizon.loadAccount(from));
   const builder = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE }).setTimeout(SIGNING_TIME);
   for (const op of operations) builder.addOperation(op);
   if (memo) builder.addMemo(memo);
@@ -64,9 +76,10 @@ async function faucet(publicKey: string) {
 
 /** Lets an account hold USDC, and optionally buys it some with free test XLM. */
 const usdcSetup = (publicKey: string, usdc?: string) => [
-  Operation.changeTrust({ asset: USDC }),
+  Operation.changeTrust({ asset: USDC, source: publicKey }),
   ...(usdc ? [Operation.pathPaymentStrictReceive({
     sendAsset: Asset.native(), sendMax: "1000", destination: publicKey, destAsset: USDC, destAmount: usdc, path: [],
+    source: publicKey,
   })] : []),
 ];
 
@@ -78,11 +91,17 @@ export async function createTestAccount(usdc?: string): Promise<Keypair> {
   return keys;
 }
 
-/** Gives someone's own testnet wallet free XLM if it is new. Returns the USDC setup for them to sign. */
-export async function unsignedTestUsdc(publicKey: string, usdc: string): Promise<string> {
-  const known = await horizon.loadAccount(publicKey).then(() => true, () => false);
-  if (!known) await faucet(publicKey);
-  return (await buildClassic(publicKey, usdcSetup(publicKey, usdc))).toXDR();
+/** A testnet account that pays network fees for a client, so their wallet never needs XLM for them. */
+export async function createFeePayer(): Promise<Keypair> {
+  const keys = Keypair.random();
+  await faucet(keys.publicKey());
+  return keys;
+}
+
+/** Gives someone's own testnet wallet free XLM if it is new. Returns the USDC setup, with the fee covered, for them to sign. */
+export async function unsignedTestUsdc(feePayer: Keypair, publicKey: string, usdc: string): Promise<string> {
+  await read(() => horizon.loadAccount(publicKey)).catch((error) => { if (isMissing(error)) return faucet(publicKey); throw error; });
+  return (await signClassic(feePayer, usdcSetup(publicKey, usdc))).tx.toXDR();
 }
 
 export async function deployInbox(owner: Keypair): Promise<Sent & { contract: string }> {
@@ -102,13 +121,18 @@ export async function deployInbox(owner: Keypair): Promise<Sent & { contract: st
 export const clientAddress = (contract: string, clientId: string) => encodeMuxedContractAddress(contract, clientId);
 
 const transfer = (from: string, to: string, amount: bigint) =>
-  new Contract(USDC_CONTRACT).call("transfer", address(from), address(to), units(amount));
+  Operation.invokeContractFunction({
+    contract: USDC_CONTRACT, function: "transfer", args: [address(from), address(to), units(amount)], source: from,
+  });
 
 export const payClient = (payer: Keypair, to: string, amount: bigint) => submit(payer, transfer(payer.publicKey(), to, amount));
 
-/** The same payment, left unsigned for the client's own wallet to sign. */
-export const unsignedPayment = async (from: string, to: string, amount: bigint) =>
-  (await prepare(from, transfer(from, to, amount))).toXDR();
+/** The same payment for the client's own wallet to sign. The fee is already covered, so they only spend USDC. */
+export async function unsignedPayment(feePayer: Keypair, from: string, to: string, amount: bigint): Promise<string> {
+  const tx = await prepare(feePayer.publicKey(), transfer(from, to, amount));
+  tx.sign(feePayer);
+  return tx.toXDR();
+}
 
 /** Signing does not change this, so it tells us if a wallet sent back the same transaction we gave it. */
 export const transactionHash = (envelope: string) => Buffer.from(TransactionBuilder.fromXDR(envelope, PASSPHRASE).hash()).toString("hex");
@@ -117,7 +141,7 @@ export const isWalletAddress = (value: string) => StrKey.isValidEd25519PublicKey
 
 /** Someone else's USDC, or nothing if their account does not exist yet. */
 export const walletUsdc = (publicKey: string) =>
-  accountUsdc(publicKey).catch((error) => { if (error?.response?.status === 404) return 0n; throw error; });
+  accountUsdc(publicKey).catch((error) => { if (isMissing(error)) return 0n; throw error; });
 
 export const sendSigned = (signedXdr: string) => send(TransactionBuilder.fromXDR(signedXdr, PASSPHRASE) as Transaction);
 
@@ -131,7 +155,7 @@ export async function usdcBalance(contract: string): Promise<bigint> {
 
 /** USDC sitting in a normal account, on its way to the bank. */
 export async function accountUsdc(publicKey: string): Promise<bigint> {
-  const { balances } = await horizon.loadAccount(publicKey);
+  const { balances } = await read(() => horizon.loadAccount(publicKey));
   const line = balances.find((b) => "asset_issuer" in b && b.asset_code === USDC.code && b.asset_issuer === USDC.issuer);
   return parseAmount(line?.balance ?? "0");
 }
