@@ -30,7 +30,7 @@ open http://localhost:4000. the first start takes about 30 seconds: it makes a t
    - **connect to pay**: your own varial (formerly freighter) wallet, switched to test net. if it has no test USDC you approve twice: once to get some for free, once to pay.
 4. go back to your clients. the payment is already under the right name.
 
-varial may say "insufficient funds for fee" on test net even when you have plenty of test XLM. press "got it" and carry on: the payment goes through.
+clients never pay network fees. the app covers them, so all a client spends is USDC.
 
 the app only answers on your own computer.
 
