@@ -1,3 +1,4 @@
+import type { Keypair } from "@stellar/stellar-sdk";
 import { TEST_BANK } from "./bank.ts";
 import { UserError, type Freelancer } from "./freelancer.ts";
 import { formatAmount } from "./money.ts";
@@ -8,12 +9,14 @@ const LINK_TIME = 10 * 60_000; // how long a prepared transaction can be signed 
 
 type Prepared = { clientId: string; kind: "test-usdc" | "payment"; amount: bigint; until: number };
 type Network = Pick<typeof stellar,
-  "createTestAccount" | "isWalletAddress" | "payClient" | "sendSigned" | "transactionHash" | "unsignedPayment" | "unsignedTestUsdc" | "walletUsdc">;
+  "createFeePayer" | "createTestAccount" | "isWalletAddress" | "payClient" | "sendSigned" | "transactionHash" | "unsignedPayment" | "unsignedTestUsdc" | "walletUsdc">;
 
 /** What a client can do with their link: see what they owe, and pay it. */
 export class Payments {
   private prepared = new Map<string, Prepared>();
   private paying = new Set<string>();
+  // One per client: an account's transactions must go in order, so sharing one would let clients block each other.
+  private feePayers = new Map<string, Promise<Keypair>>();
   private freelancer: Pick<Freelancer, "store" | "phase">;
   private network: Network;
   private matchTime: number;
@@ -39,11 +42,12 @@ export class Payments {
   async forWallet(clientId: string, wallet: string) {
     const amount = this.owed(clientId);
     if (!this.network.isWalletAddress(wallet)) throw new UserError("that is not a stellar wallet address");
+    const feePayer = await this.feePayer(clientId);
     const missing = amount - (await this.network.walletUsdc(wallet));
     const kind = missing > 0n ? "test-usdc" : "payment";
     const xdr = kind === "test-usdc"
-      ? await this.network.unsignedTestUsdc(wallet, formatAmount(missing))
-      : await this.network.unsignedPayment(wallet, this.client(clientId).address, amount);
+      ? await this.network.unsignedTestUsdc(feePayer, wallet, formatAmount(missing))
+      : await this.network.unsignedPayment(feePayer, wallet, this.client(clientId).address, amount);
 
     for (const [hash, old] of this.prepared) if (old.until < Date.now()) this.prepared.delete(hash);
     this.prepared.set(this.network.transactionHash(xdr), { clientId, kind, amount, until: Date.now() + LINK_TIME });
@@ -97,6 +101,18 @@ export class Payments {
       this.paying.delete(clientId);
     }
     return this.request(clientId);
+  }
+
+  private feePayer(clientId: string): Promise<Keypair> {
+    const known = this.feePayers.get(clientId);
+    if (known) return known;
+    const created = this.network.createFeePayer().catch((error) => {
+      this.feePayers.delete(clientId);
+      console.error(error);
+      throw new UserError("testnet is busy. nothing was paid. try again in a moment.");
+    });
+    this.feePayers.set(clientId, created);
+    return created;
   }
 
   private client(id: string): ClientSummary {

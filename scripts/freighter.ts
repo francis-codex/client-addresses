@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { formatAmount, parseAmount } from "../src/money.ts";
-import { clientAddress, createTestAccount, deployInbox, sendSigned, unsignedPayment, unsignedTestUsdc } from "../src/stellar.ts";
+import { clientAddress, createFeePayer, createTestAccount, deployInbox, sendSigned, unsignedPayment, unsignedTestUsdc } from "../src/stellar.ts";
 import { Store } from "../src/store.ts";
 import { newClientId, readNewPayments } from "../src/watcher.ts";
 
@@ -12,6 +12,7 @@ const wallet = readFileSync(fileURLToPath(import.meta.resolve("@stellar/varial-s
 
 console.log("setting up a test freelancer on testnet...");
 const { contract, ledger } = await deployInbox(await createTestAccount());
+const feePayer = await createFeePayer();
 const store = new Store(":memory:");
 store.set("start_ledger", String(ledger));
 const id = newClientId();
@@ -37,8 +38,8 @@ go.onclick = async () => { go.disabled = true; try {
 </script>`;
 
 const actions: Record<string, (body: Record<string, string>) => Promise<unknown>> = {
-  "/fund": async ({ address }) => ({ xdr: await unsignedTestUsdc(address!, "3") }),
-  "/pay": async ({ address }) => ({ xdr: await unsignedPayment(address!, client.address, client.asked) }),
+  "/fund": async ({ address }) => ({ xdr: await unsignedTestUsdc(feePayer, address!, "3") }),
+  "/pay": async ({ address }) => ({ xdr: await unsignedPayment(feePayer, address!, client.address, client.asked) }),
   "/send": async ({ xdr }) => ({ hash: (await sendSigned(xdr!)).hash }),
   "/match": async ({ hash }) => {
     for (let i = 0; i < 20; i++) {

@@ -14,7 +14,7 @@ const freelancer = new Freelancer(mkdtempSync(join(tmpdir(), "client-addresses-"
 Object.assign(freelancer, { phase: "ready", contract: "CD5HYVTB56GPK2TY4P7LI37JIXKSIOR5CWCE7NQSRVO6SZPFXZZPYSTM" });
 
 // A pretend testnet. A transaction is just text, "|signed" stands in for a signature.
-const net = { wallet: 0n, sent: [] as string[], fail: false };
+const net = { wallet: 0n, sent: [] as string[], fail: false, feePayers: 0, paidFees: [] as unknown[] };
 let made = 0;
 function land(clientAddress: string, amount: bigint) {
   const client = freelancer.store.clients().find((c) => c.address === clientAddress)!;
@@ -27,8 +27,9 @@ const pretend = {
   isWalletAddress: (a: string) => a === "GWALLET",
   walletUsdc: async () => net.wallet,
   transactionHash: (x: string) => x.split("|signed")[0]!,
-  unsignedTestUsdc: async (_: string, usdc: string) => `usdc:${usdc}:${++made}`,
-  unsignedPayment: async (_: string, to: string, amount: bigint) => `pay:${to}:${amount}:${++made}`,
+  createFeePayer: async () => { if (net.fail) throw new Error("faucet is empty"); return `fees${++net.feePayers}` as never; },
+  unsignedTestUsdc: async (fees: unknown, _: string, usdc: string) => (net.paidFees.push(fees), `usdc:${usdc}:${++made}`),
+  unsignedPayment: async (fees: unknown, _: string, to: string, amount: bigint) => (net.paidFees.push(fees), `pay:${to}:${amount}:${++made}`),
   createTestAccount: async () => { if (net.fail) throw new Error("faucet is empty"); return {} as never; },
   payClient: async (_: unknown, to: string, amount: bigint) => { await new Promise((r) => setTimeout(r, 40)); return land(to, amount); },
   sendSigned: async (x: string) => {
@@ -133,6 +134,19 @@ test("a new wallet signs twice: free test USDC, then the payment", async () => {
   assert.equal((await call("POST", `/api/pay/${id}/signed`, { xdr: `${second.xdr}|signed` })).status, 400);
 });
 
+test("each client has one account covering their fees, and a failed one is replaced", async () => {
+  net.wallet = parseAmount("50");
+  const [one, two] = [await newClient("fees one", "3"), await newClient("fees two", "3")];
+  const ask = (id: string) => call("POST", `/api/pay/${id}/wallet`, { address: "GWALLET" });
+  net.fail = true;
+  assert.match((await ask(one)).body.error, /nothing was paid/);
+  net.fail = false;
+  net.paidFees = [];
+  await ask(one); await ask(one); await ask(two);
+  assert.equal(net.paidFees[0], net.paidFees[1]);
+  assert.notEqual(net.paidFees[0], net.paidFees[2]);
+});
+
 test("a wallet with some USDC is only given what is missing", async () => {
   net.wallet = parseAmount("2");
   const id = await newClient("top up", "3");
@@ -203,4 +217,36 @@ test("the page is told the balance, never the key", async () => {
   assert.equal(body.bank.capped, true);
   assert.doesNotMatch(JSON.stringify(body), /secret|"S[A-Z2-7]{55}"/);
   assert.equal((await call("GET", "/../data/testnet-account.json")).status, 404);
+});
+
+test("the wallet signs a real transaction that somebody else pays the fee for", async () => {
+  const { Account, Keypair, TransactionBuilder } = await import("@stellar/stellar-sdk");
+  const stellar = await import("../src/stellar.ts");
+  const [fees, wallet] = [Keypair.random(), Keypair.random().publicKey()];
+  const { loadAccount } = stellar.horizon;
+  stellar.horizon.loadAccount = (async (id: string) => new Account(id, "1")) as never;
+  const { getAccount, prepareTransaction } = stellar.soroban;
+  stellar.soroban.getAccount = async (id: string) => new Account(id, "1");
+  stellar.soroban.prepareTransaction = (async (tx: unknown) => tx) as never;
+  try {
+    const to = stellar.clientAddress(stellar.USDC_CONTRACT, "7");
+    for (const xdr of [await stellar.unsignedTestUsdc(fees, wallet, "3"), await stellar.unsignedPayment(fees, wallet, to, 1n)]) {
+      const tx = TransactionBuilder.fromXDR(xdr, stellar.PASSPHRASE) as import("@stellar/stellar-sdk").Transaction;
+      assert.equal(tx.source, fees.publicKey());
+      assert.ok(tx.operations.every((op) => op.source === wallet));
+      assert.equal(tx.signatures.length, 1);
+    }
+  } finally {
+    Object.assign(stellar.horizon, { loadAccount });
+    Object.assign(stellar.soroban, { getAccount, prepareTransaction });
+  }
+});
+
+test("a dropped connection is tried again, a missing account is not", async () => {
+  const { read } = await import("../src/stellar.ts");
+  let asked = 0;
+  assert.equal(await read(async () => { if (++asked < 3) throw new Error("fetch failed"); return "ok"; }), "ok");
+  asked = 0;
+  await assert.rejects(read(async () => { asked++; throw { response: { status: 404 } }; }));
+  assert.equal(asked, 1);
 });
