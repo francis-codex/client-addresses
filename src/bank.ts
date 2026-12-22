@@ -1,5 +1,5 @@
 import { Keypair, Memo, Operation, WebAuth, StellarToml } from "@stellar/stellar-sdk";
-import { formatAmount } from "./money.ts";
+import { formatAmount, parseAmount } from "./money.ts";
 import { PASSPHRASE, USDC, accountUsdc, collect, horizon, signClassic } from "./stellar.ts";
 import type { Store, Withdrawal } from "./store.ts";
 
@@ -9,7 +9,10 @@ const DOMAIN = "testanchor.stellar.org";
 const TEST_BANK_FORM = "https://anchor-reference-server-testanchor.stellar.org";
 
 export const TEST_BANK = { bank: "test bank", account: "123456789", name: "codex" };
-export const MAX_WITHDRAWAL = "10";
+export const MIN_WITHDRAWAL = parseAmount("1");
+export const MAX_WITHDRAWAL = parseAmount("10");
+/** The test bank keeps 10%. Used for the estimate on screen; the real fee is saved once it finishes. */
+export const estimateFee = (amount: bigint) => amount / 10n;
 
 type AnchorTransaction = {
   status: string; amount_in?: string; amount_out?: string; fee_details?: { total?: string };
@@ -104,9 +107,9 @@ export async function finishWithdrawal(
     }
     if (t.status === "pending_user_transfer_start") {
       if (w.step === "started") {
-        // If we crashed right after collecting, the money is already here. Taking it twice would be wrong.
-        const alreadyHere = (await accountUsdc(owner.publicKey())) >= w.amount;
-        const collected = alreadyHere ? null : await collect(owner, contract, w.amount);
+        // If we crashed right after collecting, the money is already here. Only take what is missing.
+        const missing = w.amount - (await accountUsdc(owner.publicKey()));
+        const collected = missing > 0n ? await collect(owner, contract, missing) : null;
         save({ step: "collected", collectTx: collected?.hash ?? null });
       }
       if (w.step === "collected") await sendToBank(owner, t, w, save);
