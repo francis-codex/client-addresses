@@ -75,6 +75,10 @@ every copy of the app deploys its own contract, so yours will have a different a
 - the app pays every client's network fee from free testnet accounts. with real money that needs a funded account and a spending limit.
 - "pay with test money" and the free test USDC exist only because this is testnet.
 
+## the business
+
+knowing who paid is free. the plan is to take 0.5% when a freelancer sends money to their bank. this demo does not charge it yet.
+
 ## status
 
 - [x] engine: contract, client addresses, payment matching, bank withdrawal
