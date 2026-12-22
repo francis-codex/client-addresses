@@ -91,7 +91,11 @@ export async function deployInbox(owner: Keypair): Promise<Sent & { contract: st
   const deployed = await submit(owner, Operation.createCustomContract({
     address: new Address(owner.publicKey()), wasmHash: hash(wasm), constructorArgs: [address(owner.publicKey())],
   }));
-  return { ...deployed, contract: String(deployed.value) };
+  const contract = String(deployed.value);
+  // The first transfer into a contract pays to open its USDC balance. An empty one from
+  // the owner covers that here, so it never lands on the first client.
+  const opened = await submit(owner, transfer(owner.publicKey(), contract, 0n));
+  return { ...opened, contract };
 }
 
 /** The same contract, with a different client id baked into the address. */
@@ -123,6 +127,18 @@ export async function accountUsdc(publicKey: string): Promise<bigint> {
   return parseAmount(line?.balance ?? "0");
 }
 
+/** What a transaction really cost its sender, in XLM. */
+export async function feePaid(txHash: string): Promise<number> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return Number((await horizon.transactions().transaction(txHash).call()).fee_charged) / 1e7;
+    } catch (error) {
+      if (tries === 10) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1_000)); // the public server can lag a few seconds
+    }
+  }
+}
+
 export const latestLedger = async () => (await soroban.getLatestLedger()).sequence;
 
 /** Reads USDC payments into the contract, from the last saved place or from a ledger. */
@@ -133,7 +149,7 @@ export async function readPayments(contract: string, from: { cursor: string } | 
     topics: [[nativeToScVal("transfer", { type: "symbol" }).toXDR("base64"), "*", address(contract).toXDR("base64"), "*"]],
   }];
   const page = await soroban.getEvents({ filters, limit: 100, ...from });
-  const payments = page.events.map((event): Payment => {
+  const all = page.events.map((event): Payment => {
     // Without a client id the value is a plain number. With one it is { amount, to_muxed_id }.
     const value = scValToNative(event.value) as bigint | { amount: bigint; to_muxed_id?: unknown };
     const labelled = typeof value === "object";
@@ -146,5 +162,6 @@ export async function readPayments(contract: string, from: { cursor: string } | 
       paidAt: Date.parse(event.ledgerClosedAt),
     };
   });
+  const payments = all.filter((p) => p.amount > 0n);
   return { payments, cursor: page.cursor, full: page.events.length === 100 };
 }

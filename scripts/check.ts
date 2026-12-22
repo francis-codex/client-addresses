@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finishWithdrawal, startWithdrawal } from "../src/bank.ts";
 import { formatAmount, parseAmount } from "../src/money.ts";
-import { clientAddress, collect, createTestAccount, deployInbox, payClient, usdcBalance } from "../src/stellar.ts";
+import { clientAddress, collect, createTestAccount, deployInbox, feePaid, payClient, usdcBalance } from "../src/stellar.ts";
 import { Store } from "../src/store.ts";
 import { newClientId, readNewPayments } from "../src/watcher.ts";
 
@@ -51,6 +51,10 @@ async function checkPayments() {
     assert.equal(c.status, p.expect);
     pass(`${p.name}: asked ${p.asked}, got ${p.pays}, marked ${c.status}  ${link(paid[i]!.hash)}`);
   });
+
+  const fees = await Promise.all(paid.map((p) => feePaid(p.hash)));
+  assert.ok(Math.max(...fees) < 0.01, `a client paid ${Math.max(...fees)} XLM in fees`);
+  pass(`no client paid more than ${Math.max(...fees)} XLM in fees, the first one included`);
 
   store.close();
   store = new Store(path);
