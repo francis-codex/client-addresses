@@ -25,6 +25,8 @@ it deploys the contract, pays three client addresses (exact, short and extra), r
 
 `npm test` runs the payment record tests. `cargo test` in `contracts/inbox` runs the contract tests.
 
+`npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. a [real wallet payment](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) from that page, matched to its client. if varial is brand new it may warn about a low balance, because it has not seen its free test XLM yet: press "got it" and carry on.
+
 ## how it works
 
 - **contract** (`contracts/inbox`): holds the money. anyone can pay in, only the owner can pay out.
