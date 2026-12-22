@@ -2,7 +2,7 @@
 
 give every client their own payment address. know who paid, then send it to your bank.
 
-built on stellar testnet for stellar hacks: full orbit. work in progress.
+built on stellar testnet for stellar hacks: full orbit.
 
 ## the problem
 
@@ -46,6 +46,15 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 
 `npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. real varial payments, each matched to its client: [from that page](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) and [from a client link](https://stellar.expert/explorer/testnet/tx/bfeacd4d9a54a3ec18f683c10e5e80e46f80b1c1c7fa7578ab49a9b4a12e93e9).
 
+## proof on testnet
+
+- the contract: [CB7OOH...FEFR](https://stellar.expert/explorer/testnet/contract/CB7OOHAMKKN6KNQGTKXTKDMS2FUXH45T5XUOX6KOOCOAEM7SMLFFFEFR)
+- a client paid from a real varial wallet, and our account paid the fee: [transaction](https://stellar.expert/explorer/testnet/tx/ad7df802221ed355b5698fa3649d42234a0e0ef42f7cb6440cfb3b1f213c6867)
+- a client who had paid part paid the rest, from a real varial wallet: [transaction](https://stellar.expert/explorer/testnet/tx/bfeacd4d9a54a3ec18f683c10e5e80e46f80b1c1c7fa7578ab49a9b4a12e93e9)
+- 3 USDC sent to the test bank: [transaction](https://stellar.expert/explorer/testnet/tx/4241e170bf894af76f94529064ec59817011691860bb95d6ff8aa6c4076ce175)
+
+every copy of the app deploys its own contract, so yours will have a different address.
+
 ## how it works
 
 - **contract** (`contracts/inbox`): holds the money. anyone can pay in, only the owner can pay out.
@@ -63,6 +72,7 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 - its bank form is filled in by our code, using an endpoint only the test bank has. a real bank service would show its own form.
 - the freelancer's testnet key is made by the app and kept in `data/` on your computer. fine for test money, not for real money.
 - client links open only on the computer running the app. sending them to real clients needs it hosted.
+- the app pays every client's network fee from free testnet accounts. with real money that needs a funded account and a spending limit.
 - "pay with test money" and the free test USDC exist only because this is testnet.
 
 ## status
@@ -70,6 +80,6 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 - [x] engine: contract, client addresses, payment matching, bank withdrawal
 - [x] the freelancer's screens
 - [x] the client's payment page
-- [ ] one-command demo
+- [x] one-command demo
 
 everything here runs on testnet. no real money moves.
