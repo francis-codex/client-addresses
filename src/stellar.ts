@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   Address, Asset, Contract, Horizon, Keypair, Networks, Operation, TransactionBuilder,
-  encodeMuxedContractAddress, hash, nativeToScVal, rpc, scValToNative, type Memo, type Transaction, type xdr,
+  StrKey, encodeMuxedContractAddress, hash, nativeToScVal, rpc, scValToNative, type Memo, type Transaction, type xdr,
 } from "@stellar/stellar-sdk";
 import { parseAmount } from "./money.ts";
 import type { Payment } from "./store.ts";
@@ -109,6 +109,15 @@ export const payClient = (payer: Keypair, to: string, amount: bigint) => submit(
 /** The same payment, left unsigned for the client's own wallet to sign. */
 export const unsignedPayment = async (from: string, to: string, amount: bigint) =>
   (await prepare(from, transfer(from, to, amount))).toXDR();
+
+/** Signing does not change this, so it tells us if a wallet sent back the same transaction we gave it. */
+export const transactionHash = (envelope: string) => Buffer.from(TransactionBuilder.fromXDR(envelope, PASSPHRASE).hash()).toString("hex");
+
+export const isWalletAddress = (value: string) => StrKey.isValidEd25519PublicKey(value);
+
+/** Someone else's USDC, or nothing if their account does not exist yet. */
+export const walletUsdc = (publicKey: string) =>
+  accountUsdc(publicKey).catch((error) => { if (error?.response?.status === 404) return 0n; throw error; });
 
 export const sendSigned = (signedXdr: string) => send(TransactionBuilder.fromXDR(signedXdr, PASSPHRASE) as Transaction);
 
