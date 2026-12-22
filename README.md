@@ -21,7 +21,18 @@ npm install
 npm start
 ```
 
-open http://localhost:4000. the first start takes about 30 seconds: it makes a testnet account for the freelancer and deploys their contract. both are saved in `data/`, so later starts are instant. the app only answers on your own computer.
+open http://localhost:4000. the first start takes about 30 seconds: it makes a testnet account for the freelancer and deploys their contract. both are saved in `data/`, so later starts are instant.
+
+1. press "new client", give them a name and an amount, and copy their link.
+2. open the link. that is the page your client sees.
+3. pay it either way:
+   - **pay with test money**: no wallet needed. a brand new testnet account pays, in about 20 seconds.
+   - **connect to pay**: your own varial (formerly freighter) wallet, switched to test net. if it has no test USDC you approve twice: once to get some for free, once to pay.
+4. go back to your clients. the payment is already under the right name.
+
+if varial is brand new it may warn about a low balance, because it has not seen its free test XLM yet: press "got it" and carry on.
+
+the app only answers on your own computer.
 
 ## check it yourself
 
@@ -33,7 +44,7 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 
 `npm test` runs the payment record and server tests. `cargo test` in `contracts/inbox` runs the contract tests.
 
-`npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. a [real wallet payment](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) from that page, matched to its client. if varial is brand new it may warn about a low balance, because it has not seen its free test XLM yet: press "got it" and carry on.
+`npm run check:freighter` opens a page to pay a client address from your own varial (formerly freighter) wallet on test net. a [real wallet payment](https://stellar.expert/explorer/testnet/tx/da7508fa9fb9ce58acfb79ba8b5ac01989a86ff19fc8a23c9520217f27fe3dfb) from that page, matched to its client.
 
 ## how it works
 
@@ -42,6 +53,7 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 - **watcher** (`src/watcher.ts`): reads USDC transfers into the contract and gets the client id from each one.
 - **record** (`src/store.ts`): saves every payment on disk, since stellar's public servers only keep about a week of events.
 - **freelancer** (`src/freelancer.ts`): sets the account up once, then picks up where it stopped, even in the middle of a bank transfer.
+- **payments** (`src/payments.ts`): what a client's link can do. it sends only the exact transaction it prepared, one at a time for each client, and asks only for what is still owed.
 - **server and screens** (`src/server.ts`, `public/`): the app, with no framework and nothing to build.
 - **bank** (`src/bank.ts`): logs in and withdraws through stellar's standards for bank services (SEP-10 and SEP-24).
 
@@ -49,15 +61,15 @@ it makes its own testnet accounts, deploys the contract, pays three client addre
 
 - the bank is stellar's public test bank. it takes 10% and at most 10 USDC at a time, and pays nobody.
 - its bank form is filled in by our code, using an endpoint only the test bank has. a real bank service would show its own form.
-
 - the freelancer's testnet key is made by the app and kept in `data/` on your computer. fine for test money, not for real money.
-- the link the app copies has no page behind it yet. the client's payment page is next.
+- client links open only on the computer running the app. sending them to real clients needs it hosted.
+- "pay with test money" and the free test USDC exist only because this is testnet.
 
 ## status
 
 - [x] engine: contract, client addresses, payment matching, bank withdrawal
 - [x] the freelancer's screens
-- [ ] the client's payment page
+- [x] the client's payment page
 - [ ] one-command demo
 
 everything here runs on testnet. no real money moves.
