@@ -10,6 +10,8 @@ export const PASSPHRASE = Networks.TESTNET;
 export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
 export const USDC_CONTRACT = USDC.contractId(PASSPHRASE);
 
+const SIGNING_TIME = 600; // seconds a person has to approve in their wallet
+
 export const horizon = new Horizon.Server("https://horizon-testnet.stellar.org");
 export const soroban = new rpc.Server("https://soroban-testnet.stellar.org");
 
@@ -21,7 +23,7 @@ export type Sent = { hash: string; ledger: number; value: unknown };
 async function prepare(from: string, operation: xdr.Operation): Promise<Transaction> {
   const account = await soroban.getAccount(from);
   const draft = new TransactionBuilder(account, { fee: "1000000", networkPassphrase: PASSPHRASE })
-    .addOperation(operation).setTimeout(180).build();
+    .addOperation(operation).setTimeout(SIGNING_TIME).build();
   return soroban.prepareTransaction(draft);
 }
 
@@ -42,7 +44,7 @@ async function submit(signer: Keypair, operation: xdr.Operation): Promise<Sent> 
 
 async function buildClassic(from: string, operations: xdr.Operation[], memo?: Memo): Promise<Transaction> {
   const account = await horizon.loadAccount(from);
-  const builder = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE }).setTimeout(180);
+  const builder = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE }).setTimeout(SIGNING_TIME);
   for (const op of operations) builder.addOperation(op);
   if (memo) builder.addMemo(memo);
   return builder.build();
