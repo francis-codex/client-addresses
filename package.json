@@ -9,11 +9,13 @@
   },
   "scripts": {
     "check": "node scripts/check.ts",
+    "check:freighter": "node scripts/freighter.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "build:contract": "cd contracts/inbox && stellar contract build --out-dir .."
   },
   "dependencies": {
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
